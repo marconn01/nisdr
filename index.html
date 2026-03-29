@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neural Importance Sampling for Differentiable Rendering</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --nav-bg: #1a1a2e;
+  --accent: #4a6cf7;
+  --accent-hover: #3b5de7;
+  --text: #333;
+  --text-light: #666;
+  --bg: #fff;
+  --section-bg: #fafafa;
+  --border: #e0e0e0;
+  --radius: 6px;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  line-height: 1.6;
+}
+
+/* Header */
+header {
+  background: var(--nav-bg);
+  color: #fff;
+  text-align: center;
+  padding: 2.5rem 1rem 2rem;
+}
+header h1 {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  max-width: 800px;
+  margin: 0 auto;
+}
+header .subtitle {
+  font-size: 1rem;
+  color: #a0aec0;
+  margin-top: 0.4rem;
+  font-weight: 400;
+}
+
+/* Main container */
+.container {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 1.5rem 3rem;
+}
+
+/* Scene selector */
+.scene-selector {
+  display: flex;
+  justify-content: center;
+  gap: 0;
+  margin: 2rem auto 0;
+  max-width: 360px;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.scene-btn {
+  flex: 1;
+  padding: 0.6rem 1.5rem;
+  border: none;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.scene-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+.scene-btn:hover:not(.active) {
+  background: #eef1fe;
+}
+
+/* Sections */
+.section {
+  margin-top: 2.5rem;
+  padding: 1.5rem;
+  background: var(--section-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.section h2 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-bottom: 0.3rem;
+  color: var(--nav-bg);
+}
+.section .section-desc {
+  font-size: 0.88rem;
+  color: var(--text-light);
+  margin-bottom: 1rem;
+}
+
+/* Slider row */
+.slider-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.slider-row label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  min-width: 140px;
+  padding-top: 0.35rem;
+}
+.slider-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.slider-wrap input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  height: 6px;
+  cursor: pointer;
+  margin: 0;
+}
+.slider-value {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
+  min-width: 130px;
+  text-align: right;
+  padding-top: 0.35rem;
+  white-space: nowrap;
+}
+
+/* Tick marks */
+.tick-marks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.3rem;
+}
+.tick-marks span {
+  font-size: 0.7rem;
+  color: #999;
+  text-align: center;
+  width: 0;
+  overflow: visible;
+  white-space: nowrap;
+}
+.tick-marks span:first-child { text-align: left; }
+.tick-marks span:last-child { text-align: right; }
+
+/* Image displays */
+.image-pair {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.image-box {
+  flex: 1;
+  min-width: 300px;
+  max-width: 540px;
+  text-align: center;
+}
+.image-box img {
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: #eee;
+  display: block;
+}
+.image-box .img-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-light);
+  margin-top: 0.35rem;
+}
+
+.image-single {
+  text-align: center;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.image-single img {
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: #eee;
+  display: block;
+}
+.image-single .img-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-light);
+  margin-top: 0.35rem;
+}
+
+/* Reference toggle */
+.ref-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.85rem;
+}
+.ref-toggle input { accent-color: var(--accent); }
+
+.ref-image-box {
+  flex: 0 0 auto;
+  width: 260px;
+  text-align: center;
+}
+.ref-image-box img {
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: #eee;
+  display: block;
+}
+.ref-image-box .img-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-light);
+  margin-top: 0.35rem;
+}
+
+/* Training ref images row */
+.training-refs {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+}
+.training-refs .image-box {
+  max-width: 260px;
+  min-width: 200px;
+  flex: 0 1 260px;
+}
+
+/* Section 4: comparison */
+.compare-tabs {
+  display: flex;
+  gap: 0;
+  margin-bottom: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  max-width: 400px;
+}
+.compare-tab {
+  flex: 1;
+  padding: 0.45rem 0.75rem;
+  border: none;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.compare-tab.active {
+  background: var(--accent);
+  color: #fff;
+}
+.compare-tab:hover:not(.active) {
+  background: #eef1fe;
+}
+
+.method-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.85rem;
+}
+.method-toggle-btns {
+  display: flex;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.method-btn {
+  padding: 0.3rem 1rem;
+  border: none;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.method-btn.active {
+  background: var(--nav-bg);
+  color: #fff;
+}
+
+/* Loading overlay */
+.loading-indicator {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(0,0,0,0.6);
+  color: #fff;
+  padding: 0.4rem 1rem;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  pointer-events: none;
+  display: none;
+}
+.img-wrapper {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+}
+
+/* Footer */
+footer {
+  text-align: center;
+  padding: 2rem 1rem;
+  font-size: 0.8rem;
+  color: #999;
+  border-top: 1px solid var(--border);
+  margin-top: 2rem;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Neural Importance Sampling for Differentiable Rendering</h1>
+  <p class="subtitle">Interactive Results Demo</p>
+</header>
+
+<div class="container">
+
+  <!-- Scene Selector -->
+  <div class="scene-selector">
+    <button class="scene-btn active" data-scene="cornell">Cornell Box</button>
+    <button class="scene-btn" data-scene="bathroom">Bathroom</button>
+  </div>
+
+  <!-- Section 1: Forward Rendering -->
+  <div class="section" id="sec-forward">
+    <h2>Forward Rendering: SPP Comparison</h2>
+    <p class="section-desc">Compare Baseline (standard Monte Carlo) vs NIS (learned sampling) at different samples per pixel.</p>
+    <div class="ref-toggle">
+      <input type="checkbox" id="show-ref"> <label for="show-ref">Show reference</label>
+    </div>
+    <div class="slider-row">
+      <label>Samples per Pixel</label>
+      <div class="slider-wrap">
+        <input type="range" id="spp-slider" min="0" max="6" step="1" value="0">
+        <div class="tick-marks" id="spp-ticks"></div>
+      </div>
+      <span class="slider-value" id="spp-value"></span>
+    </div>
+    <div class="image-pair" id="forward-images">
+      <div class="image-box">
+        <div class="img-wrapper">
+          <img id="fwd-baseline" src="" alt="Baseline">
+          <div class="loading-indicator" id="fwd-baseline-loading">Loading...</div>
+        </div>
+        <div class="img-label" id="fwd-baseline-label"></div>
+      </div>
+      <div class="image-box">
+        <div class="img-wrapper">
+          <img id="fwd-nis" src="" alt="NIS">
+          <div class="loading-indicator" id="fwd-nis-loading">Loading...</div>
+        </div>
+        <div class="img-label" id="fwd-nis-label"></div>
+      </div>
+      <div class="ref-image-box" id="ref-box" style="display:none;">
+        <div class="img-wrapper">
+          <img id="fwd-ref" src="" alt="Reference">
+        </div>
+        <div class="img-label">Reference</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 2: Training Progression -->
+  <div class="section" id="sec-training">
+    <h2>NIS Training Progression</h2>
+    <p class="section-desc">Watch how the NIS-rendered image improves as the neural sampler trains.</p>
+    <div class="slider-row">
+      <label>Training Iteration</label>
+      <div class="slider-wrap">
+        <input type="range" id="train-slider" min="0" max="13" step="1" value="0">
+        <div class="tick-marks" id="train-ticks"></div>
+      </div>
+      <span class="slider-value" id="train-value"></span>
+    </div>
+    <div class="image-single">
+      <div class="img-wrapper">
+        <img id="train-img" src="" alt="Training progression">
+        <div class="loading-indicator" id="train-loading">Loading...</div>
+      </div>
+      <div class="img-label" id="train-label"></div>
+    </div>
+    <div class="training-refs">
+      <div class="image-box">
+        <img id="train-untrained" src="" alt="Untrained">
+        <div class="img-label">Untrained</div>
+      </div>
+      <div class="image-box">
+        <img id="train-baseline" src="" alt="Baseline 16 SPP">
+        <div class="img-label">Baseline (16 SPP)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 3: Inverse Optimization -->
+  <div class="section" id="sec-optim">
+    <h2>Inverse Color Optimization Progression</h2>
+    <p class="section-desc">Color optimization: recovering material colors from a reference image.</p>
+    <div class="slider-row">
+      <label>Optimization Step</label>
+      <div class="slider-wrap">
+        <input type="range" id="optim-slider" min="0" max="20" step="1" value="0">
+        <div class="tick-marks" id="optim-ticks"></div>
+      </div>
+      <span class="slider-value" id="optim-value"></span>
+    </div>
+    <div class="image-pair">
+      <div class="image-box">
+        <div class="img-wrapper">
+          <img id="optim-baseline" src="" alt="Baseline optimization">
+          <div class="loading-indicator" id="optim-baseline-loading">Loading...</div>
+        </div>
+        <div class="img-label" id="optim-baseline-label"></div>
+      </div>
+      <div class="image-box">
+        <div class="img-wrapper">
+          <img id="optim-nis" src="" alt="NIS optimization">
+          <div class="loading-indicator" id="optim-nis-loading">Loading...</div>
+        </div>
+        <div class="img-label" id="optim-nis-label"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 4: Result Comparison -->
+  <div class="section" id="sec-compare">
+    <h2>Inverse Optimization Result Comparison</h2>
+    <p class="section-desc">Compare the initial perturbed colors, final optimized result, and ground-truth reference.</p>
+    <div class="method-toggle">
+      <span>Method:</span>
+      <div class="method-toggle-btns">
+        <button class="method-btn active" data-method="nis">NIS</button>
+        <button class="method-btn" data-method="baseline">Baseline</button>
+      </div>
+    </div>
+    <div class="compare-tabs">
+      <button class="compare-tab active" data-view="initial">Initial</button>
+      <button class="compare-tab" data-view="final">Final (Optimized)</button>
+      <button class="compare-tab" data-view="reference">Reference</button>
+    </div>
+    <div class="image-single">
+      <div class="img-wrapper">
+        <img id="compare-img" src="" alt="Comparison">
+        <div class="loading-indicator" id="compare-loading">Loading...</div>
+      </div>
+      <div class="img-label" id="compare-label"></div>
+    </div>
+  </div>
+
+</div>
+
+<footer>
+  Neural Importance Sampling for Differentiable Rendering
+</footer>
+
+<script>
+(function() {
+  // Scene data
+  const scenes = {
+    cornell: {
+      sppValues: [1, 2, 4, 8, 16, 32, 64],
+      trainIters: [0, 5, 10, 15, 20, 30, 40, 50, 75, 100, 125, 150, 175, 199],
+      refFile: 'reference_1024spp.png'
+    },
+    bathroom: {
+      sppValues: [1, 2, 4, 8, 16, 32],
+      trainIters: [0, 5, 10, 20, 40, 75, 100, 150, 199],
+      refFile: 'reference_512spp.png'
+    }
+  };
+
+  const optimSteps = [1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
+
+  let currentScene = 'cornell';
+  let currentMethod = 'nis';
+  let currentView = 'initial';
+
+  // Elements
+  const sppSlider = document.getElementById('spp-slider');
+  const sppValue = document.getElementById('spp-value');
+  const sppTicks = document.getElementById('spp-ticks');
+  const fwdBaseline = document.getElementById('fwd-baseline');
+  const fwdNis = document.getElementById('fwd-nis');
+  const fwdRef = document.getElementById('fwd-ref');
+  const fwdBaselineLabel = document.getElementById('fwd-baseline-label');
+  const fwdNisLabel = document.getElementById('fwd-nis-label');
+  const refBox = document.getElementById('ref-box');
+  const showRefCheckbox = document.getElementById('show-ref');
+
+  const trainSlider = document.getElementById('train-slider');
+  const trainValue = document.getElementById('train-value');
+  const trainTicks = document.getElementById('train-ticks');
+  const trainImg = document.getElementById('train-img');
+  const trainLabel = document.getElementById('train-label');
+  const trainUntrained = document.getElementById('train-untrained');
+  const trainBaseline = document.getElementById('train-baseline');
+
+  const optimSlider = document.getElementById('optim-slider');
+  const optimValue = document.getElementById('optim-value');
+  const optimTicks = document.getElementById('optim-ticks');
+  const optimBaselineImg = document.getElementById('optim-baseline');
+  const optimNisImg = document.getElementById('optim-nis');
+  const optimBaselineLabel = document.getElementById('optim-baseline-label');
+  const optimNisLabel = document.getElementById('optim-nis-label');
+
+  const compareImg = document.getElementById('compare-img');
+  const compareLabel = document.getElementById('compare-label');
+
+  // Loading indicators
+  function setupLoading(img, loadingId) {
+    const indicator = document.getElementById(loadingId);
+    if (!indicator) return;
+    img.addEventListener('loadstart', () => { indicator.style.display = 'block'; });
+    img.addEventListener('load', () => { indicator.style.display = 'none'; });
+    img.addEventListener('error', () => { indicator.style.display = 'none'; });
+  }
+
+  setupLoading(fwdBaseline, 'fwd-baseline-loading');
+  setupLoading(fwdNis, 'fwd-nis-loading');
+  setupLoading(trainImg, 'train-loading');
+  setupLoading(optimBaselineImg, 'optim-baseline-loading');
+  setupLoading(optimNisImg, 'optim-nis-loading');
+  setupLoading(compareImg, 'compare-loading');
+
+  function pad3(n) {
+    return String(n).padStart(3, '0');
+  }
+
+  function buildTicks(container, values) {
+    container.innerHTML = '';
+    // For dense tick sets, only label every Nth tick to avoid overlap
+    const maxLabels = 10;
+    const step = values.length > maxLabels ? Math.ceil(values.length / maxLabels) : 1;
+    values.forEach((v, i) => {
+      const span = document.createElement('span');
+      const isFirst = i === 0;
+      const isLast = i === values.length - 1;
+      const isStep = i % step === 0;
+      span.textContent = (isFirst || isLast || isStep) ? v : '';
+      container.appendChild(span);
+    });
+  }
+
+  function preloadImages(scene) {
+    const sd = scenes[scene];
+    const urls = [];
+
+    // Forward
+    sd.sppValues.forEach(spp => {
+      urls.push(`assets/${scene}/forward/baseline_spp${spp}.png`);
+      urls.push(`assets/${scene}/forward/nis_spp${spp}.png`);
+    });
+    urls.push(`assets/${scene}/forward/${sd.refFile}`);
+
+    // Training
+    sd.trainIters.forEach(iter => {
+      urls.push(`assets/${scene}/training/direct_iter_${pad3(iter)}.png`);
+    });
+    urls.push(`assets/${scene}/training/direct_untrained.png`);
+    urls.push(`assets/${scene}/training/direct_baseline_16spp.png`);
+
+    // Optimization
+    optimSteps.forEach(step => {
+      urls.push(`assets/${scene}/optimization/nis_iter_${pad3(step)}.png`);
+      urls.push(`assets/${scene}/optimization/baseline_iter_${pad3(step)}.png`);
+    });
+
+    // Comparison
+    ['nis', 'baseline'].forEach(m => {
+      ['initial', 'final', 'reference'].forEach(v => {
+        urls.push(`assets/${scene}/comparison/${m}_${v}.png`);
+      });
+    });
+
+    urls.forEach(url => {
+      const img = new Image();
+      img.src = url;
+    });
+  }
+
+  function updateForward() {
+    const sd = scenes[currentScene];
+    const idx = parseInt(sppSlider.value);
+    const spp = sd.sppValues[idx];
+    sppValue.textContent = `${spp} SPP`;
+    fwdBaseline.src = `assets/${currentScene}/forward/baseline_spp${spp}.png`;
+    fwdNis.src = `assets/${currentScene}/forward/nis_spp${spp}.png`;
+    fwdBaselineLabel.textContent = `Baseline @ ${spp} SPP`;
+    fwdNisLabel.textContent = `NIS @ ${spp} SPP`;
+    fwdRef.src = `assets/${currentScene}/forward/${sd.refFile}`;
+  }
+
+  function updateTraining() {
+    const sd = scenes[currentScene];
+    const idx = parseInt(trainSlider.value);
+    const iter = sd.trainIters[idx];
+    trainValue.textContent = `Iteration ${iter} / 199`;
+    trainImg.src = `assets/${currentScene}/training/direct_iter_${pad3(iter)}.png`;
+    trainLabel.textContent = `NIS render at iteration ${iter}`;
+    trainUntrained.src = `assets/${currentScene}/training/direct_untrained.png`;
+    trainBaseline.src = `assets/${currentScene}/training/direct_baseline_16spp.png`;
+  }
+
+  function updateOptim() {
+    const idx = parseInt(optimSlider.value);
+    const step = optimSteps[idx];
+    optimValue.textContent = `Step ${step} / 100`;
+    optimBaselineImg.src = `assets/${currentScene}/optimization/baseline_iter_${pad3(step)}.png`;
+    optimNisImg.src = `assets/${currentScene}/optimization/nis_iter_${pad3(step)}.png`;
+    optimBaselineLabel.textContent = `Baseline, Step ${step}`;
+    optimNisLabel.textContent = `NIS, Step ${step}`;
+  }
+
+  function updateCompare() {
+    compareImg.src = `assets/${currentScene}/comparison/${currentMethod}_${currentView}.png`;
+    const viewLabels = { initial: 'Initial (Perturbed)', final: 'Final (Optimized)', reference: 'Reference (Ground Truth)' };
+    compareLabel.textContent = `${currentMethod.toUpperCase()}, ${viewLabels[currentView]}`;
+  }
+
+  function switchScene(scene) {
+    currentScene = scene;
+    const sd = scenes[scene];
+
+    // Update scene buttons
+    document.querySelectorAll('.scene-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.scene === scene);
+    });
+
+    // Update SPP slider
+    sppSlider.max = sd.sppValues.length - 1;
+    sppSlider.value = 0;
+    buildTicks(sppTicks, sd.sppValues);
+
+    // Update training slider
+    trainSlider.max = sd.trainIters.length - 1;
+    trainSlider.value = 0;
+    buildTicks(trainTicks, sd.trainIters);
+
+    // Optim slider (same for both scenes)
+    optimSlider.max = optimSteps.length - 1;
+    optimSlider.value = 0;
+    buildTicks(optimTicks, optimSteps);
+
+    // Preload and update all
+    preloadImages(scene);
+    updateForward();
+    updateTraining();
+    updateOptim();
+    updateCompare();
+  }
+
+  // Event listeners
+  document.querySelectorAll('.scene-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchScene(btn.dataset.scene));
+  });
+
+  sppSlider.addEventListener('input', updateForward);
+  trainSlider.addEventListener('input', updateTraining);
+  optimSlider.addEventListener('input', updateOptim);
+
+  showRefCheckbox.addEventListener('change', () => {
+    refBox.style.display = showRefCheckbox.checked ? '' : 'none';
+  });
+
+  document.querySelectorAll('.method-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.method-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentMethod = btn.dataset.method;
+      updateCompare();
+    });
+  });
+
+  document.querySelectorAll('.compare-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.compare-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentView = btn.dataset.view;
+      updateCompare();
+    });
+  });
+
+  // Init
+  switchScene('cornell');
+})();
+</script>
+</body>
+</html>
